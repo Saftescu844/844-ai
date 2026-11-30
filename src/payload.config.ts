@@ -85,6 +85,9 @@ export default buildConfig({
   // Rulează joburile deja puse în coada implicită.
   // Scheduling-ul recurent automat rămâne dezactivat.
   jobs: {
+    access: {
+      run: ({ req: { user } }) => user?.rol === 'admin',
+    },
     tasks: [
       EvaluateFlashEngineTask,
     ],

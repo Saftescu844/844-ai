@@ -156,6 +156,7 @@ export const Articole: CollectionConfig = {
     group: 'Conținut',
   },
   access: {
+    readVersions: ({ req: { user } }) => user?.rol === 'admin' || user?.rol === 'editor',
     // Adminii și editorii pot vedea întregul flux editorial.
     // Publicul, contributorii și cititorii văd doar articolele publicate.
     read: ({ req: { user } }) => {

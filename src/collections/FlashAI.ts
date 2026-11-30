@@ -244,6 +244,7 @@ export const FlashAI: CollectionConfig = {
     ],
   },
   access: {
+    readVersions: ({ req: { user } }) => user?.rol === 'admin' || user?.rol === 'editor',
     read: ({ req: { user } }) => {
       if (user?.rol === 'admin' || user?.rol === 'editor') {
         return true
