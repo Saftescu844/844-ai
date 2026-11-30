@@ -19,6 +19,24 @@ a {
   color: inherit;
 }
 
+.skip-to-content {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 10;
+  padding: 0.5rem 0.75rem;
+  background: #ffffff;
+  color: #185fa5;
+  border-radius: 4px;
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-to-content:focus {
+  transform: none;
+  outline: 2px solid #185fa5;
+  outline-offset: 2px;
+}
+
 img {
   max-width: 100%;
   height: auto;
