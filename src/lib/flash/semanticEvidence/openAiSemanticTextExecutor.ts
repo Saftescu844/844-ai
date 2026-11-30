@@ -2,9 +2,7 @@ import {
   FlashSemanticEvidenceProducerError,
 } from './semanticEvidenceProducer'
 
-import {
-  classifyFlashProviderTransportFailure,
-} from '../resilience/providerTransportFailure'
+import { describeOpenAiFailure } from '../resilience/openAiFailureDiagnostic'
 
 import type {
   FlashSemanticTextExecutor,
@@ -151,6 +149,12 @@ function extractCompletedText(
   response:
     OpenAiSemanticResponse,
 ): string {
+  if (response.error && response.status !== 'incomplete') {
+    throw new FlashSemanticEvidenceProducerError('provider_error', {
+      openAiFailure: describeOpenAiFailure(response.error),
+    })
+  }
+
   if (
     response.status ===
     'incomplete'
@@ -176,12 +180,6 @@ function extractCompletedText(
     response.status !==
       'completed'
   ) {
-    throw new FlashSemanticEvidenceProducerError(
-      'provider_error',
-    )
-  }
-
-  if (response.error) {
     throw new FlashSemanticEvidenceProducerError(
       'provider_error',
     )
@@ -297,15 +295,10 @@ export function createOpenAiSemanticTextExecutor({
         throw error
       }
 
-      throw new FlashSemanticEvidenceProducerError(
-        'provider_error',
-        {
-          transportCategory:
-            classifyFlashProviderTransportFailure(
-              error,
-            ),
-        },
-      )
+      const openAiFailure = describeOpenAiFailure(error)
+      throw new FlashSemanticEvidenceProducerError('provider_error', {
+        openAiFailure, transportCategory: openAiFailure.transportCategory,
+      })
     }
 
     return extractCompletedText(

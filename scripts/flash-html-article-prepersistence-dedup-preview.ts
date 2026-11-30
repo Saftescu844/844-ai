@@ -1,4 +1,6 @@
-import { formatRssHandoffChildFailureStage, type RssHandoffChildFailureStage } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { setTimeout as delay } from 'node:timers/promises'
+import { stagingClassificationRetryDelay, type OpenAiFailureDiagnostic } from '@/lib/flash/resilience/openAiFailureDiagnostic'
+import { formatRssHandoffOpenAiFailure, formatRssHandoffChildFailureStage, type RssHandoffChildFailureStage } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { resolveMicrosoftResearchPaperEvidence } from '@/lib/flash/ingestion/microsoftResearchPaperEvidence'
 import { assessFlashPublicationFreshness, flashPublicationTimestamp, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { readFile } from 'node:fs/promises'
@@ -530,6 +532,7 @@ async function createPayload() {
 }
 
 let childFailureStage: RssHandoffChildFailureStage = 'arguments'
+let classificationOpenAiFailure: OpenAiFailureDiagnostic | null = null
 
 async function main() {
   if (
@@ -677,6 +680,8 @@ async function main() {
     hasFlag(
       '--staging-mit-evidence-preflight',
     )
+
+  const useStagingClassificationRetry = hasFlag('--staging-classification-retry')
 
   if (
     qaRetentionDiagnosticOutput &&
@@ -1274,7 +1279,7 @@ async function main() {
 
     const classificationProducer =
       createOpenAiFlashPrePersistenceClassificationSemanticProducer({
-        client,
+        client: useStagingClassificationRetry ? client.withOptions({ maxRetries: 0, timeout: 15_000 }) : client,
         model,
       })
 
@@ -1290,25 +1295,32 @@ async function main() {
         })
       : null
 
-    const classificationResult = reusedClassification
+    const classify = () => runFlashPrePersistenceClassificationSemanticProducer({
+      producer: classificationProducer,
+      input: {
+        candidate: normalized,
+        allowedPilons,
+        runId: `flash-prepersistence-classification:${String(source.id)}:${fingerprints.sourceFingerprint.slice(0, 16)}`,
+      },
+    })
+    let classificationResult = reusedClassification
       ? { ok: true as const, classification: reusedClassification, run: {
           stage: 'prePersistenceClassification' as const, method: 'reused' as const,
           runId: `flash-pair-classification-reuse:${String(source.id)}`,
           provider: null, model: null,
         } }
-      : await runFlashPrePersistenceClassificationSemanticProducer({
-        producer:
-          classificationProducer,
-        input: {
-          candidate:
-            normalized,
-          allowedPilons,
-          runId:
-            `flash-prepersistence-classification:${String(source.id)}:${fingerprints.sourceFingerprint.slice(0, 16)}`,
-        },
-      })
+      : await classify()
+
+    if (useStagingClassificationRetry && !classificationResult.ok) {
+      const retryDelay = stagingClassificationRetryDelay(classificationResult.openAiFailure)
+      if (retryDelay !== null) {
+        await delay(retryDelay)
+        classificationResult = await classify()
+      }
+    }
 
     if (!classificationResult.ok) {
+      classificationOpenAiFailure = classificationResult.openAiFailure ?? null
       throw new Error(
         `Pre-persistence classification failed: ${classificationResult.reason}.`,
       )
@@ -1726,6 +1738,9 @@ main()
           : error,
       )
 
+      if (classificationOpenAiFailure) {
+        console.error(formatRssHandoffOpenAiFailure(classificationOpenAiFailure))
+      }
       console.error(formatRssHandoffChildFailureStage(childFailureStage))
 
       process.exit(

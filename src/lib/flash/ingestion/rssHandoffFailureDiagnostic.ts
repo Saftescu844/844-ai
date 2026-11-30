@@ -1,5 +1,25 @@
 import { isFlashRssArticleRedirectIdentityMismatch, isFlashRssArticleUnsupportedLayoutFailure, isFlashRssMicrosoftPaperEvidenceUnavailable } from './flashRssStageNextAttemptRunner'
 
+import { readOpenAiFailureDiagnostic, type OpenAiFailureDiagnostic } from '../resilience/openAiFailureDiagnostic'
+
+const openAiFailureMarker = 'FLASH_RSS_HANDOFF_OPENAI_FAILURE:'
+
+export function formatRssHandoffOpenAiFailure(failure: OpenAiFailureDiagnostic) {
+  return `${openAiFailureMarker}${failure.transportCategory}:${failure.httpStatus ?? '-'}:${failure.code ?? '-'}`
+}
+
+export function readRssHandoffOpenAiFailure(stderr: string) {
+  if (readRssHandoffChildFailureStage(stderr) !== 'classification') return null
+  const lines = stderr.slice(-8_000).trimEnd().split(/\r?\n/)
+  const marker = lines.at(-2)
+  if (!marker?.startsWith(openAiFailureMarker)) return null
+
+  const [category, status, code, extra] = marker.slice(openAiFailureMarker.length).split(':')
+  if (extra !== undefined || !status || !code) return null
+  const failure = readOpenAiFailureDiagnostic(category, Number(status), code)
+  return formatRssHandoffOpenAiFailure(failure) === marker ? failure : null
+}
+
 const childFailureStages = [
   'arguments', 'source-lookup', 'article-retrieval', 'article-extraction',
   'deduplication', 'classification', 'editorial-generation',

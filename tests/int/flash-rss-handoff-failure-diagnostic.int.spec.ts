@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { Payload } from 'payload'
-import { diagnoseRssHandoffFailure, formatRssHandoffChildFailureStage, readRssHandoffChildFailureStage, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { diagnoseRssHandoffFailure, formatRssHandoffChildFailureStage, formatRssHandoffOpenAiFailure, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { describeOpenAiFailure, stagingClassificationRetryDelay } from '@/lib/flash/resilience/openAiFailureDiagnostic'
+import { createOpenAiSemanticTextExecutor } from '@/lib/flash/semanticEvidence/openAiSemanticTextExecutor'
 import { FlashRssRunDiagnostics } from '@/lib/flash/audit/flashRssRunDiagnostics'
 
 describe('bounded RSS handoff failure diagnostics', () => {
@@ -88,6 +90,53 @@ describe('bounded RSS handoff failure diagnostics', () => {
     'Pre-persistence editorial generation failed: provider_refusal.secret',
   ])('does not relay arbitrary or partial messages', output => {
     expect(diagnoseRssHandoffFailure(output)).toEqual({ phase: 'unknown', reason: 'unclassified' })
+  })
+
+  it('retains the OpenAI error code and status through the executor, child and audit', async () => {
+    const providerError = Object.assign(new Error('private provider response'), {
+      status: 429, code: 'insufficient_quota', headers: new Headers({ 'retry-after': '2' }),
+    })
+    const executor = createOpenAiSemanticTextExecutor({
+      client: { responses: { create: vi.fn().mockRejectedValue(providerError) } },
+      model: 'test',
+    })
+    const openAiFailure = describeOpenAiFailure(providerError)
+    await expect(executor({ systemPrompt: 'system', userPrompt: 'test' })).rejects.toMatchObject({
+      reason: 'provider_error', openAiFailure,
+    })
+    const stderr = [
+      'FLASH_HTML_ARTICLE_PREPERSISTENCE_DEDUP_PREVIEW_FAILED',
+      'Pre-persistence classification failed: provider_error.',
+      formatRssHandoffOpenAiFailure(openAiFailure),
+      formatRssHandoffChildFailureStage('classification'),
+    ].join('\n')
+    const parsed = readRssHandoffOpenAiFailure(stderr)
+    expect(parsed).toEqual({ transportCategory: 'rateLimited', httpStatus: 429, code: 'insufficient_quota' })
+    expect(readRssHandoffOpenAiFailure(stderr.replace('insufficient_quota', 'private_api_key'))).toBeNull()
+    expect(readRssHandoffOpenAiFailure(stderr.replace(':429:', ':999:'))).toBeNull()
+    expect(stagingClassificationRetryDelay(openAiFailure)).toBeNull()
+
+    const update = vi.fn().mockResolvedValue({ id: 1 })
+    const audit = new FlashRssRunDiagnostics(() => {})
+    await audit.start({ create: vi.fn().mockResolvedValue({ id: 1 }), update } as unknown as Pick<Payload, 'create' | 'update'>, 'test', 'test')
+    audit.handoffFailure(diagnoseRssHandoffFailure(stderr), parsed)
+    await audit.finish(true, 'RSS_HANDOFF_FAILED')
+    expect(update.mock.lastCall?.[0].data.evidenceSummary).toMatchObject({
+      openAiTransportCategory: 'rateLimited', openAiHttpStatus: 429, openAiErrorCode: 'insufficient_quota',
+    })
+    expect(JSON.stringify(update.mock.calls)).not.toContain('private provider response')
+  })
+
+  it.each([
+    [429, 'rate_limit_exceeded', '2', 2000],
+    [429, 'slow_down', '120', null],
+    [429, 'unknown_code', '2', null],
+    [401, 'invalid_api_key', '2', null],
+    [404, 'model_not_found', '2', null],
+    [503, 'server_is_overloaded', null, 1000],
+  ])('bounds the retry on HTTP %s and code %s', (status, code, retryAfter, delay) => {
+    const headers = new Headers(retryAfter ? { 'retry-after': retryAfter } : undefined)
+    expect(stagingClassificationRetryDelay(describeOpenAiFailure({ status, code, headers }))).toBe(delay)
   })
 
   it('persists the EN failure category, excludes child text and clears it on the next candidate', async () => {

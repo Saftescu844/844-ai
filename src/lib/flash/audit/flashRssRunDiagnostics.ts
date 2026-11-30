@@ -1,5 +1,6 @@
 import type { FlashPublicationFreshnessReason } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import type { EditorialDiagnosticMetadata } from '@/lib/flash/ingestion/editorialSelectionDiagnostic'
+import type { OpenAiFailureDiagnostic } from '@/lib/flash/resilience/openAiFailureDiagnostic'
 import type { RssHandoffFailureDiagnostic } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { diagnoseRssSourceDiscoveryFailure, type RssSourceDiscoveryPhase, type RssSourceDiscoveryDiagnostic } from '@/lib/flash/ingestion/rssSourceDiscoveryDiagnostic'
 import { randomUUID } from 'node:crypto'
@@ -62,6 +63,7 @@ export class FlashRssRunDiagnostics {
   private lastSourceDiscoveryFailure: RssSourceDiscoveryDiagnostic | null = null
   private finished = false
   private lastHandoffFailure: RssHandoffFailureDiagnostic | null = null
+  private lastOpenAiFailure: OpenAiFailureDiagnostic | null = null
   private readonly deploymentId: string | null
 
   constructor(
@@ -77,6 +79,9 @@ export class FlashRssRunDiagnostics {
   private summary() {
     return { deploymentId: this.deploymentId, handoffFailurePhase: this.lastHandoffFailure?.phase ?? null,
       handoffFailureReason: this.lastHandoffFailure?.reason ?? null,
+      openAiTransportCategory: this.lastOpenAiFailure?.transportCategory ?? null,
+      openAiHttpStatus: this.lastOpenAiFailure?.httpStatus ?? null,
+      openAiErrorCode: this.lastOpenAiFailure?.code ?? null,
       sourceDiscoveryFailureCount: this.sourceDiscoveryFailureCount, lastFailedSourceId: this.lastFailedSourceId, runKind: 'rss-ingestion', stage: this.stage, sourceId: this.sourceId,
       lastSourceDiscoveryFailurePhase: this.lastSourceDiscoveryFailure?.phase ?? null,
       lastSourceDiscoveryFailureReason: this.lastSourceDiscoveryFailure?.reason ?? null,
@@ -169,12 +174,14 @@ export class FlashRssRunDiagnostics {
 
   candidate(attempt: number, sourceId: number) {
     this.lastHandoffFailure = null
+    this.lastOpenAiFailure = null
     this.attemptedCount = attempt
     this.sourceId = sourceId
   }
 
-  handoffFailure(diagnostic: RssHandoffFailureDiagnostic) {
+  handoffFailure(diagnostic: RssHandoffFailureDiagnostic, openAiFailure: OpenAiFailureDiagnostic | null = null) {
     this.lastHandoffFailure = diagnostic
+    this.lastOpenAiFailure = openAiFailure
     this.log('noop')
   }
 
