@@ -1,6 +1,7 @@
 import { filterFlashRssFreshCandidates, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { FlashProductionOneShotHandoffError, runFlashProductionOneShotHandoff } from '@/lib/flash/ingestion/flashProductionOneShotHandoff'
 import { formatProductionOneShotOutcome, isProductionOneShotSkipReason, type ProductionOneShotSkipReason } from '@/lib/flash/ingestion/flashProductionOneShotOutcome'
+import { formatOpenAiClassificationFailure } from '@/lib/flash/resilience/openAiFailureDiagnostic'
 import { writeSync } from 'node:fs'
 import {
   mkdtemp,
@@ -16,12 +17,10 @@ import {
 
 import {
   planFlashRssIngestionSources,
-  parseFlashRssCandidates,
   type FlashRssCandidate,
 } from '@/lib/flash/ingestion/rssCandidateIngestion'
-import {
-  fetchFlashRssFeedXml,
-} from '@/lib/flash/ingestion/rssFeedRetriever'
+import { COMMISSION_SOURCE_ID, discoverProductionFlashCandidates, isCommissionReviewNotice, planProductionCommissionSource } from '@/lib/flash/ingestion/flashProductionCommissionSource'
+import { PRODUCTION_RSS_SOURCE_IDS } from '@/lib/flash/ingestion/flashProductionSchedulePolicy'
 import {
   buildFlashAiStagingWriteInputFromHandoffValue,
 } from '@/lib/flash/ingestion/flashAiStagingWriteHandoff'
@@ -196,7 +195,7 @@ Usage:
     [--max-items 10] [--max-age-days 30]
 
 Behavior:
-  - reads exactly one explicitly selected active allowIngestion=true RSS source (ID 5 or 6)
+  - reads exactly one explicitly selected active allowIngestion=true source (ID 4, 5 or 6)
   - fetches at most 10 feed items from that source
   - requires one explicit candidate URL and attempts only that candidate
   - rejects missing, invalid, future or older-than-30-day RSS dates before any AI call
@@ -204,9 +203,9 @@ Behavior:
   - reuses RO classification for EN only for identical source content/fingerprints
   - bounds each handoff process to 180 seconds and never logs raw child output
   - refuses a candidate URL already used by any FlashAI draft/published record
-  - fails closed when event identity is not grounded or strong duplicate evidence exists
+  - rejects strong duplicate evidence and unsupported pending event identities
   - generates and QA-checks RO and EN handoffs BEFORE any persistence
-  - requires the same grounded event fingerprint for RO and EN
+  - requires matching event fingerprints, or the verified Commission review-only exception
   - atomically creates both drafts, links them reciprocally, and moves both to editorial review
   - keeps automationDecision=review and _status=draft
   - does NOT publish or unpublish
@@ -433,13 +432,8 @@ async function main(): Promise<void> {
     )
   }
 
-  if (
-    sourceId !== 5 &&
-    sourceId !== 6
-  ) {
-    throw new Error(
-      'Flash RSS production one-shot currently allows only source ID 5 or 6.',
-    )
+  if (!PRODUCTION_RSS_SOURCE_IDS.some(id => id === sourceId)) {
+    throw new Error('Flash RSS production one-shot requires an approved source ID.')
   }
 
   const requestedMaxItems =
@@ -502,10 +496,14 @@ async function main(): Promise<void> {
   const payload =
     await createPayload()
 
-  const plans =
-    await planFlashRssIngestionSources(
-      payload,
-    )
+  const plans = await planFlashRssIngestionSources(payload)
+  if (sourceId === COMMISSION_SOURCE_ID) {
+    const index = plans.findIndex(plan => plan.sourceId === sourceId)
+    if (index >= 0) plans.splice(index, 1)
+    const source = await payload.findByID({ collection: 'surse', id: sourceId, depth: 0, overrideAccess: true })
+    const plan = planProductionCommissionSource(source)
+    if (plan?.ready) plans.push(plan)
+  }
 
   const selectedPlans =
     plans.filter(
@@ -550,26 +548,7 @@ async function main(): Promise<void> {
       continue
     }
 
-    const xml =
-      await fetchFlashRssFeedXml({
-        feedUrl:
-          plan.feedUrl,
-        registeredSourceUrl:
-          plan.registeredSourceUrl,
-      })
-
-    const parsed =
-      await parseFlashRssCandidates(
-        plan,
-        xml,
-        {
-          maxItems,
-        },
-      )
-
-    discovered.push(
-      ...parsed.candidates,
-    )
+    discovered.push(...await discoverProductionFlashCandidates(plan, maxItems))
   }
 
   const existing =
@@ -814,6 +793,8 @@ async function main(): Promise<void> {
           payload,
           ro,
           en,
+          allowPendingEventIdentityReviewPair: candidate.sourceId === COMMISSION_SOURCE_ID &&
+            isCommissionReviewNotice(ro.candidate) && isCommissionReviewNotice(en.candidate),
         })
 
       // Synchronous terminal output survives immediate process.exit with piped stdout.
@@ -917,15 +898,13 @@ main()
   )
   .catch(
     error => {
-      console.error(
-        'FLASH_RSS_PRODUCTION_ONE_SHOT_FAILED',
-      )
-
-      console.error(
-        error instanceof Error
-          ? error.message
-          : error,
-      )
+      const heading = 'FLASH_RSS_PRODUCTION_ONE_SHOT_FAILED'
+      if (error instanceof FlashProductionOneShotHandoffError && error.openAiFailure) {
+        writeSync(2, heading + '\n' + formatOpenAiClassificationFailure(error.openAiFailure) + '\n')
+      } else {
+        console.error(heading)
+        console.error(error instanceof Error ? error.message : error)
+      }
 
       process.exit(
         1,

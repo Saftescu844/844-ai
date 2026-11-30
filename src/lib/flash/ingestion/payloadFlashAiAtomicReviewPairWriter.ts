@@ -31,8 +31,8 @@ export interface CreateFlashAiAtomicReviewPairInput {
     FlashAiStagingWriteInput
 
   /**
-   * STAGING-only opt-in. The default remains strict and requires
-   * a grounded event fingerprint, preserving production behavior.
+   * Explicit opt-in for review drafts when the calling flow permits a
+   * pending event identity. The default requires a grounded event.
    */
   allowPendingEventIdentityReviewPair?:
     boolean

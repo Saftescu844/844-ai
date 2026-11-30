@@ -1,14 +1,14 @@
 import { runProductionScheduledChild } from '../src/lib/flash/ingestion/flashProductionScheduledChild'
 import { assertProductionScheduleEnvironment, PRODUCTION_RSS_SOURCE_IDS, PRODUCTION_RSS_ATTEMPTS_PER_24H, planProductionScheduleCandidates, selectAndReserveProductionCandidate } from '../src/lib/flash/ingestion/flashProductionSchedulePolicy'
-import { planFlashRssIngestionSources, parseFlashRssCandidates, type FlashRssCandidate } from '../src/lib/flash/ingestion/rssCandidateIngestion'
-import { fetchFlashRssFeedXml } from '../src/lib/flash/ingestion/rssFeedRetriever'
-import { prequalifyProductionScheduleCandidates, ProductionPreflightError, type ProductionPrequalifiedCandidate } from '../src/lib/flash/ingestion/flashProductionSchedulePrequalification'
+import { planFlashRssIngestionSources, type FlashRssCandidate } from '../src/lib/flash/ingestion/rssCandidateIngestion'
+import { COMMISSION_SOURCE_ID, discoverProductionFlashCandidates, planProductionCommissionSource } from '../src/lib/flash/ingestion/flashProductionCommissionSource'
+import { prequalifyProductionScheduleCandidates, PRODUCTION_PREFLIGHT_MAX_ARTICLES, ProductionPreflightError, type ProductionPrequalifiedCandidate } from '../src/lib/flash/ingestion/flashProductionSchedulePrequalification'
 import { assessFlashPublicationFreshness, filterFlashRssFreshCandidates } from '../src/lib/flash/ingestion/flashPublicationFreshness'
 import { canonicalFlashRssCandidateUrl } from '../src/lib/flash/ingestion/rssCandidateSkipMemory'
 
 async function main(): Promise<void> {
   if (process.argv.includes('--help')) {
-    console.log('Production scheduled RSS: --allow-production-rss-schedule --model gpt-5.6-terra [--dry-run]. Exact production service only; sources5/6; 30days; one candidate/run; two reserved attempts/rolling24h; five semantic AI requests/attempt; review drafts only. Bounded read-only article preflight before reservation. Dry-run has no AI or writes.')
+    console.log('Production scheduled RSS: --allow-production-rss-schedule --model gpt-5.6-terra [--dry-run]. Exact production service only; sources4/5/6; 30days; one candidate/run; two reserved attempts/rolling24h; five semantic AI requests/attempt; review drafts only. Bounded read-only article preflight before reservation. Dry-run has no AI or writes.')
     return
   }
   if (!process.argv.includes('--allow-production-rss-schedule')) throw new Error('Production RSS schedule is not explicitly enabled.')
@@ -37,13 +37,16 @@ async function main(): Promise<void> {
   }
   const discovered: FlashRssCandidate[] = []
   const plans = (await planFlashRssIngestionSources(payload)).filter(plan =>
-    PRODUCTION_RSS_SOURCE_IDS.some(id => id === plan.sourceId) && plan.ready && plan.allowAutoPublish === false,
+    plan.sourceId !== COMMISSION_SOURCE_ID && PRODUCTION_RSS_SOURCE_IDS.some(id => id === plan.sourceId) &&
+      plan.ready && plan.allowAutoPublish === false,
   )
+  const commissionSource = initial.sources.find(source => source.id === COMMISSION_SOURCE_ID)
+  const commissionPlan = commissionSource && planProductionCommissionSource(commissionSource)
+  if (commissionPlan?.ready) plans.push(commissionPlan)
   let successfulFeeds = 0
   for (const plan of plans) {
     try {
-      const xml = await fetchFlashRssFeedXml({ feedUrl: plan.feedUrl!, registeredSourceUrl: plan.registeredSourceUrl })
-      discovered.push(...(await parseFlashRssCandidates(plan, xml, { maxItems: 10 })).candidates)
+      discovered.push(...await discoverProductionFlashCandidates(plan, 10))
       successfulFeeds += 1
     } catch {
       console.log('FLASH_RSS_PRODUCTION_SCHEDULE_FEED_FAILED', JSON.stringify({ sourceId: plan.sourceId }))
@@ -55,7 +58,7 @@ async function main(): Promise<void> {
   const fresh = filterFlashRssFreshCandidates(discovered, { now: preflightNow, maxAgeDays: 30 })
   const initialPool = planProductionScheduleCandidates({ ...initial, candidates: fresh.candidates, now: preflightNow })
   // All network work happens before acquiring a database client/lock; no attempt is reserved here.
-  const preflight = await prequalifyProductionScheduleCandidates({ candidates: initialPool.candidates, plans, now: preflightNow })
+  const preflight = await prequalifyProductionScheduleCandidates({ candidates: initialPool.candidates.slice(0, PRODUCTION_PREFLIGHT_MAX_ARTICLES), plans, now: preflightNow })
   console.log('FLASH_RSS_PRODUCTION_SCHEDULE_PREFLIGHT', JSON.stringify({ checked: preflight.checked, eligible: preflight.candidates.length, rejected: preflight.rejected }))
   if (preflight.checked > 0 && preflight.rejected.retrieval_failed + preflight.rejected.extraction_failed === preflight.checked) {
     throw new Error('Production preflight could not read any candidate article.')

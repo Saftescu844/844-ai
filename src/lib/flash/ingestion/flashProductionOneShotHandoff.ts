@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { parseOpenAiClassificationFailure, type OpenAiFailureDiagnostic } from '../resilience/openAiFailureDiagnostic'
 import { assessFlashPublicationFreshness } from './flashPublicationFreshness'
 
 export const FLASH_PRODUCTION_HANDOFF_TIMEOUT_MS = 180_000
@@ -7,7 +8,7 @@ type HandoffFailureReason = 'event_identity_not_grounded' | 'strong_duplicate'
   | 'article_publication_not_current' | 'handoff_timeout' | 'handoff_failed'
 
 export class FlashProductionOneShotHandoffError extends Error {
-  constructor(readonly reason: HandoffFailureReason) {
+  constructor(readonly reason: HandoffFailureReason, readonly openAiFailure: OpenAiFailureDiagnostic | null = null) {
     super(`Production one-shot handoff failed: ${reason}.`)
     this.name = 'FlashProductionOneShotHandoffError'
   }
@@ -68,5 +69,5 @@ export function runFlashProductionOneShotHandoff({
     throw new FlashProductionOneShotHandoffError('strong_duplicate')
   }
   // Do not forward article text, raw model output, provider errors or credentials to logs.
-  throw new FlashProductionOneShotHandoffError('handoff_failed')
+  throw new FlashProductionOneShotHandoffError('handoff_failed', parseOpenAiClassificationFailure(result.stderr ?? ''))
 }

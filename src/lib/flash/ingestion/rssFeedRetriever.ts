@@ -29,6 +29,7 @@ export async function fetchFlashRssFeedXml({
   feedUrl,
   registeredSourceUrl,
   fetchImpl = fetch,
+  documentType = 'rss',
   maxBytes =
     FLASH_RSS_MAX_FEED_BYTES,
   timeoutMs =
@@ -37,6 +38,7 @@ export async function fetchFlashRssFeedXml({
   feedUrl: string
   registeredSourceUrl: string
   fetchImpl?: FlashRssFetch
+  documentType?: 'rss' | 'html'
   maxBytes?: number
   timeoutMs?: number
 }): Promise<string> {
@@ -61,7 +63,7 @@ export async function fetchFlashRssFeedXml({
             'follow',
           headers: {
             accept:
-              'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+              documentType === 'html' ? 'text/html' : 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
             'user-agent':
               '844-ai-flash-rss/1.0',
           },

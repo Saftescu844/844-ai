@@ -3,6 +3,7 @@ import { extractFlashHtmlArticle } from './htmlArticleExtraction'
 import { normalizeFlashHtmlArticleCandidate } from './articleCandidateNormalization'
 import { assessFlashPublicationFreshness } from './flashPublicationFreshness'
 import { evaluateExplicitGroundedEventIdentity } from './explicitGroundedEventIdentity'
+import { isCommissionReviewNotice } from './flashProductionCommissionSource'
 import { PRODUCTION_RSS_SOURCE_IDS } from './flashProductionSchedulePolicy'
 import type { FlashRssCandidate, FlashRssIngestionSourcePlan } from './rssCandidateIngestion'
 
@@ -57,7 +58,8 @@ export async function prequalifyProductionScheduleCandidates({ candidates, plans
           continue
         }
         const identity = evaluateExplicitGroundedEventIdentity(normalized)
-        if (identity.status !== 'grounded' || !identity.identity) {
+        const reviewNotice = identity.reason === 'no_explicit_identifier' && isCommissionReviewNotice(normalized)
+        if (!reviewNotice && (identity.status !== 'grounded' || !identity.identity)) {
           rejected[identity.status === 'ambiguous' ? 'identity_ambiguous' : 'identity_pending'] += 1
           continue
         }

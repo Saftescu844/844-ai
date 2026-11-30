@@ -76,6 +76,7 @@ export interface FlashPrePersistenceClassificationProducerFailure {
   classification: null
   run: FlashPrePersistenceClassificationRunMetadata
   reason: FlashSemanticEvidenceProducerFailureReason
+  openAiFailure?: NonNullable<FlashSemanticEvidenceProducerError['openAiFailure']>
 }
 
 export type FlashPrePersistenceClassificationProducerResult =
@@ -395,6 +396,7 @@ export async function runFlashPrePersistenceClassificationSemanticProducer({
         classification: null,
         run,
         reason: error.reason,
+        ...(error.openAiFailure ? { openAiFailure: error.openAiFailure } : {}),
       }
     }
 

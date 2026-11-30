@@ -1,3 +1,4 @@
+import { formatOpenAiClassificationFailure } from '@/lib/flash/resilience/openAiFailureDiagnostic'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -65,6 +66,16 @@ describe('Scheduled production child isolation', () => {
     child.emit('close', 1)
     expect(await result).toEqual({ outcome: 'failed', reason: 'process_failed' })
   })
+  it('reports only the allowed OpenAI diagnostic from a failed classification', async () => {
+    const child = fakeChild()
+    const result = runProductionScheduledChild(4, 'https://digital-strategy.ec.europa.eu/en/news/workshop')
+    const openAiFailure = { transportCategory: 'clientError', httpStatus: 401, code: 'invalid_api_key' } as const
+    child.stderr.write('private provider text\nFLASH_RSS_PRODUCTION_ONE_SHOT_FAILED\n')
+    child.stderr.write(formatOpenAiClassificationFailure(openAiFailure) + '\n')
+    child.emit('close', 1)
+    expect(await result).toEqual({ outcome: 'failed', reason: 'process_failed', openAiFailure })
+  })
+
   it('kills the entire child process group on deadline rather than leaving provider grandchildren', async () => {
     vi.useFakeTimers()
     const kill = vi.spyOn(process, 'kill').mockReturnValue(true)

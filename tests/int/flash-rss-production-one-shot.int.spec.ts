@@ -112,9 +112,7 @@ describe(
           'createFlashAiAtomicReviewPair',
         )
 
-        expect(source).not.toContain(
-          'allowPendingEventIdentityReviewPair',
-        )
+        expect(source).toMatch(/allowPendingEventIdentityReviewPair: candidate.sourceId === COMMISSION_SOURCE_ID &&\s+isCommissionReviewNotice\(ro.candidate\) && isCommissionReviewNotice\(en.candidate\)/)
 
         const handoffRunner = await readFile(path.resolve('src/lib/flash/ingestion/flashProductionOneShotHandoff.ts'), 'utf8')
         expect(handoffRunner).toContain('--allow-production-one-shot')

@@ -18,7 +18,7 @@ function isRecord(
   )
 }
 
-function finiteStatus(
+export function finiteStatus(
   value:
     unknown,
 ): number | null {

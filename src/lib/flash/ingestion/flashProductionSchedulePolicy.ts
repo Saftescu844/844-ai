@@ -1,7 +1,9 @@
 import { assertFlashAiProductionWriteAllowed } from './flashAiProductionWriteGuard'
 import { canonicalFlashRssCandidateUrl } from './rssCandidateSkipMemory'
 
-export const PRODUCTION_RSS_SOURCE_IDS = [5, 6] as const
+import { COMMISSION_SOURCE_ID } from './flashProductionCommissionSource'
+
+export const PRODUCTION_RSS_SOURCE_IDS = [COMMISSION_SOURCE_ID, 5, 6] as const
 export const PRODUCTION_RSS_ATTEMPTS_PER_24H = 2
 export const PRODUCTION_RSS_WINDOW_MS = 24 * 60 * 60 * 1000
 export const PRODUCTION_RSS_MEMORY_MS = 7 * PRODUCTION_RSS_WINDOW_MS
@@ -66,8 +68,8 @@ export function planProductionScheduleCandidates<T extends ProductionScheduleCan
 }: {
   candidates: T[]; sources: ProductionScheduleSource[]; usedUrls: Set<string>; now: number
 }): { candidates: T[]; attemptsIn24h: number } {
-  if (sources.length !== 2 || !PRODUCTION_RSS_SOURCE_IDS.every(id => sources.some(source => source.id === id))) {
-    throw new Error('Production schedule requires both registered source records.')
+  if (sources.length !== PRODUCTION_RSS_SOURCE_IDS.length || !PRODUCTION_RSS_SOURCE_IDS.every(id => sources.some(source => source.id === id))) {
+    throw new Error('Production schedule requires the registered source records.')
   }
   const attemptsIn24h = productionScheduleAttemptCount(sources.map(source => source.rssCandidateSkipMemory), now)
   if (attemptsIn24h >= PRODUCTION_RSS_ATTEMPTS_PER_24H) return { candidates: [], attemptsIn24h }

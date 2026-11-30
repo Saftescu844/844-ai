@@ -1,5 +1,7 @@
 import { assessFlashPublicationFreshness, flashPublicationTimestamp, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { readFile } from 'node:fs/promises'
+import { isCommissionReviewNotice } from '@/lib/flash/ingestion/flashProductionCommissionSource'
+import { formatOpenAiClassificationFailure } from '@/lib/flash/resilience/openAiFailureDiagnostic'
 import { reuseFlashPairClassification } from '@/lib/flash/ingestion/flashPairClassificationReuse'
 import {
   buildVerifiedFlashEditorialLexicalContent,
@@ -951,8 +953,8 @@ async function main() {
 
   if (
     requireGroundedEventIdentity &&
-    !fingerprints
-      .eventFingerprint
+    !fingerprints.eventFingerprint &&
+    !(allowProductionOneShot && eventIdentity.reason === 'no_explicit_identifier' && isCommissionReviewNotice(normalized))
   ) {
     console.log(
       'FLASH_PREPERSISTENCE_GROUNDED_EVENT_REQUIRED_SKIP',
@@ -1214,9 +1216,11 @@ async function main() {
       })
 
     if (!classificationResult.ok) {
-      throw new Error(
-        `Pre-persistence classification failed: ${classificationResult.reason}.`,
-      )
+      const message = `Pre-persistence classification failed: ${classificationResult.reason}.`
+      const diagnostic = allowProductionOneShot && classificationResult.openAiFailure
+        ? '\n' + formatOpenAiClassificationFailure(classificationResult.openAiFailure)
+        : ''
+      throw new Error(message + diagnostic)
     }
 
     prePersistenceClassification = {

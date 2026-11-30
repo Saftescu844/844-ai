@@ -17,21 +17,21 @@ describe('Production scheduled preparation budget', () => {
 
   it('reserves before returning a candidate and charges failed/empty provider attempts', async () => {
     const saveMemory = vi.fn().mockResolvedValue(undefined)
-    const result = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })
+    const result = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })
     expect(result.outcome).toBe('selected')
     expect(saveMemory).toHaveBeenCalledTimes(1)
     const memory = saveMemory.mock.calls[0][1]
     expect(productionScheduleAttemptCount([memory], now + 1000)).toBe(1)
-    const retry = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5, memory), source(6)], usedUrls: new Set(), now: now + 1000, dryRun: false, saveMemory })
+    const retry = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5, memory), source(6)], usedUrls: new Set(), now: now + 1000, dryRun: false, saveMemory })
     expect(retry.outcome).toBe('empty')
     expect(saveMemory).toHaveBeenCalledTimes(1)
   })
 
-  it('enforces two attempts across both sources over rolling24h, including midnight', async () => {
-    const a = reserveProductionScheduleAttempt([], 'https://research.google/blog/a/', now - 23 * 3600000)
+  it('enforces two attempts across all sources over rolling24h, including midnight', async () => {
+    const a = reserveProductionScheduleAttempt([], 'https://digital-strategy.ec.europa.eu/en/news/workshop', now - 23 * 3600000)
     const b = reserveProductionScheduleAttempt([], 'https://news.mit.edu/b', now - 3600000)
     const saveMemory = vi.fn()
-    const result = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5, a), source(6, b)], usedUrls: new Set(), now, dryRun: false, saveMemory })
+    const result = await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4, a), source(5), source(6, b)], usedUrls: new Set(), now, dryRun: false, saveMemory })
     expect(result.outcome).toBe('budget_reached')
     expect(saveMemory).not.toHaveBeenCalled()
     expect(productionScheduleAttemptCount([a, b], now + 3600000)).toBe(1)
@@ -41,23 +41,23 @@ describe('Production scheduled preparation budget', () => {
     for (const memory of [{}, [{ url: candidate.concreteUrl, reason: 'production_scheduled_attempt', skippedAt: 'bad' }], reserveProductionScheduleAttempt([], candidate.concreteUrl, now + 1000)]) {
       expect(() => productionScheduleAttemptCount([memory], now)).toThrow()
     }
-    await expect(selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory: async () => { throw new Error('storage unavailable') } })).rejects.toThrow('storage unavailable')
+    await expect(selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory: async () => { throw new Error('storage unavailable') } })).rejects.toThrow('storage unavailable')
   })
 
   it('dry-run neither reserves nor writes; disabled and AUTO-enabled sources are excluded', async () => {
     const saveMemory = vi.fn()
-    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5), source(6)], usedUrls: new Set(), now, dryRun: true, saveMemory })).outcome).toBe('selected')
+    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5), source(6)], usedUrls: new Set(), now, dryRun: true, saveMemory })).outcome).toBe('selected')
     expect(saveMemory).not.toHaveBeenCalled()
     for (const patch of [{ allowIngestion: false }, { allowAutoPublish: true }]) {
-      expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [{ ...source(5), ...patch }, source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
+      expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), { ...source(5), ...patch }, source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
     }
   })
 
   it('does not repeat any draft/published source URL or an attempted candidate for seven days', async () => {
     const saveMemory = vi.fn()
-    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5), source(6)], usedUrls: new Set([candidate.concreteUrl]), now, dryRun: false, saveMemory })).outcome).toBe('empty')
+    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5), source(6)], usedUrls: new Set([candidate.concreteUrl]), now, dryRun: false, saveMemory })).outcome).toBe('empty')
     const memory = reserveProductionScheduleAttempt([], candidate.concreteUrl, now - 2 * 86400000)
-    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(5, memory), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
+    expect((await selectAndReserveProductionCandidate({ candidates: [candidate], sources: [source(4), source(5, memory), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
     expect(saveMemory).not.toHaveBeenCalled()
   })
 })

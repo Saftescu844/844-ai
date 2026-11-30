@@ -1,3 +1,5 @@
+import type { Surse } from '@/payload-types'
+import { discoverProductionFlashCandidates, planProductionCommissionSource } from '@/lib/flash/ingestion/flashProductionCommissionSource'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prequalifyProductionScheduleCandidates, PRODUCTION_PREFLIGHT_TIMEOUT_MS } from '../../src/lib/flash/ingestion/flashProductionSchedulePrequalification'
 import { planProductionScheduleCandidates, reserveProductionScheduleAttempt, selectAndReserveProductionCandidate } from '../../src/lib/flash/ingestion/flashProductionSchedulePolicy'
@@ -28,7 +30,7 @@ describe('Production provider-free prequalification', () => {
     expect(preflight.rejected.identity_pending).toBe(1)
     expect(preflight.candidates.map(c => c.concreteUrl)).toEqual([older.concreteUrl])
     const saveMemory = vi.fn().mockResolvedValue(undefined)
-    const selected = await selectAndReserveProductionCandidate({ candidates: preflight.candidates, sources: [source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })
+    const selected = await selectAndReserveProductionCandidate({ candidates: preflight.candidates, sources: [source(4), source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })
     expect(selected.candidate?.concreteUrl).toBe(older.concreteUrl)
     expect(saveMemory).toHaveBeenCalledTimes(1)
     expect(saveMemory.mock.calls[0][1]).toEqual([{ url: older.concreteUrl, reason: 'production_scheduled_attempt', skippedAt: new Date(now).toISOString() }])
@@ -38,7 +40,7 @@ describe('Production provider-free prequalification', () => {
     const item = candidate('profile')
     const preflight = await prequalifyProductionScheduleCandidates({ candidates: [item], plans: [plan], now, retrieve: async input => retrieval(input.concreteUrl, html({ paper: false })) })
     const saveMemory = vi.fn()
-    expect((await selectAndReserveProductionCandidate({ candidates: preflight.candidates, sources: [source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
+    expect((await selectAndReserveProductionCandidate({ candidates: preflight.candidates, sources: [source(4), source(5), source(6)], usedUrls: new Set(), now, dryRun: false, saveMemory })).outcome).toBe('empty')
     expect(saveMemory).not.toHaveBeenCalled()
   })
 
@@ -49,14 +51,14 @@ describe('Production provider-free prequalification', () => {
     const spent = reserveProductionScheduleAttempt(reserveProductionScheduleAttempt([], 'https://news.mit.edu/2026/a-1028', now - 1000), 'https://news.mit.edu/2026/b-1028', now - 500)
     const saveMemory = vi.fn()
     for (const state of [
-      { sources: [source(5), source(6, spent)], usedUrls: new Set<string>(), expected: 'budget_reached' },
-      { sources: [source(5), { ...source(6), allowIngestion: false }], usedUrls: new Set<string>(), expected: 'empty' },
-      { sources: [source(5), source(6)], usedUrls: new Set([item.concreteUrl]), expected: 'empty' },
+      { sources: [source(4), source(5), source(6, spent)], usedUrls: new Set<string>(), expected: 'budget_reached' },
+      { sources: [source(4), source(5), { ...source(6), allowIngestion: false }], usedUrls: new Set<string>(), expected: 'empty' },
+      { sources: [source(4), source(5), source(6)], usedUrls: new Set([item.concreteUrl]), expected: 'empty' },
     ]) {
       expect((await selectAndReserveProductionCandidate({ ...state, candidates: preflight.candidates, now, dryRun: false, saveMemory })).outcome).toBe(state.expected)
     }
     expect(saveMemory).not.toHaveBeenCalled()
-    expect(planProductionScheduleCandidates({ candidates: [item], sources: [source(5), source(6, spent)], usedUrls: new Set(), now }).candidates).toEqual([])
+    expect(planProductionScheduleCandidates({ candidates: [item], sources: [source(4), source(5), source(6, spent)], usedUrls: new Set(), now }).candidates).toEqual([])
   })
 
   it('retains the existing ambiguous-identity rejection without choosing one identifier', async () => {
@@ -78,6 +80,46 @@ describe('Production provider-free prequalification', () => {
     expect(result.candidates).toEqual([])
     expect(result.rejected).toMatchObject({ article_not_current: 1, extraction_failed: 2, retrieval_failed: 1 })
     expect(JSON.stringify(result)).not.toMatch(/private|evil\.example|api-key/)
+  })
+
+  it('prequalifies a recent official Commission news item without inventing event identity or bypassing deduplication', async () => {
+    const commissionSource = {
+      id: 4, nume: 'European Commission', url: 'https://digital-strategy.ec.europa.eu/',
+      discoveryMethod: 'html', discoveryUrl: 'https://digital-strategy.ec.europa.eu/en/related-content?topic=119',
+      activa: true, allowIngestion: true, allowAutoPublish: false, sourceRole: 'primary',
+      editorialTrust: 'high', citationMode: 'paraphrase',
+    } satisfies Partial<Surse>
+    const commissionPlan = planProductionCommissionSource(commissionSource as Surse)!
+    expect(planProductionCommissionSource({ ...commissionSource, discoveryMethod: 'disabled' } as Surse)).toBeNull()
+    expect(planProductionCommissionSource({ ...commissionSource, discoveryUrl: 'https://other.example/news' } as Surse)).toBeNull()
+    const listing = '<main><div class="ecl-content-item"><span class="ecl-content-block__primary-meta-item">28 October 2026</span><div class="ecl-content-block__title"><a href="/en/news/workshop">AI workshop</a></div></div></main>'
+    const fetchImpl = vi.fn(async () => {
+      const response = new Response(listing, { headers: { 'content-type': 'text/html' } })
+      Object.defineProperty(response, 'url', { value: commissionSource.discoveryUrl })
+      return response
+    })
+    const candidates = await discoverProductionFlashCandidates(commissionPlan, 10, fetchImpl)
+    expect(candidates.map(x => x.concreteUrl)).toEqual(['https://digital-strategy.ec.europa.eu/en/news/workshop'])
+    const getArticle = (contentType: string, lead = 'The office invites experts to share feedback.') =>
+      `<h1 class="ecl-page-header__title">AI workshop</h1>
+       <p class="ecl-page-header-standardised__description">${lead}</p>
+       <ul class="ecl-page-header__meta"><li>${contentType}</li><li>Publication 28 October 2026</li></ul>
+       <div class="cnt-main-body"><div class="ecl"><p>The agenda will cover AI evaluations.</p></div></div>`
+    const preflight = (body: string, selectedPlan = commissionPlan) => prequalifyProductionScheduleCandidates({
+      candidates, plans: [selectedPlan], now, retrieve: async input => retrieval(input.concreteUrl, body),
+    })
+    const accepted = await preflight(getArticle('News article'))
+    expect(accepted.candidates).toHaveLength(1)
+    expect((await preflight(getArticle('Event'))).rejected.identity_pending).toBe(1)
+    expect((await preflight(getArticle('News article'), { ...commissionPlan, editorialTrust: 'standard' })).rejected.identity_pending).toBe(1)
+    expect((await preflight(getArticle('News article', 'doi:10.1234/alpha and doi:10.1234/beta'))).rejected.identity_ambiguous).toBe(1)
+
+    const saveMemory = vi.fn()
+    const sources = [source(4), source(5), source(6)]
+    const base = { candidates: accepted.candidates, sources, now, dryRun: true, saveMemory }
+    expect((await selectAndReserveProductionCandidate({ ...base, usedUrls: new Set() })).outcome).toBe('selected')
+    expect((await selectAndReserveProductionCandidate({ ...base, usedUrls: new Set([candidates[0]!.concreteUrl]) })).outcome).toBe('empty')
+    expect(saveMemory).not.toHaveBeenCalled()
   })
 
   it('bounds concurrent reads to two and preserves chronological input order despite completion order', async () => {

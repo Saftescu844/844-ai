@@ -6,6 +6,8 @@ import type {
   FlashProviderTransportFailureCategory,
 } from '../resilience/providerTransportFailure'
 
+import type { describeOpenAiFailure } from '../resilience/openAiFailureDiagnostic'
+
 export type FlashSemanticEvidenceKind =
   | 'safety'
   | 'medicalInterpretation'
@@ -149,6 +151,8 @@ export class FlashSemanticEvidenceProducerError
   readonly transportCategory:
     FlashProviderTransportFailureCategory | null
 
+  readonly openAiFailure: ReturnType<typeof describeOpenAiFailure> | null
+
   constructor(
     reason:
       Exclude<
@@ -159,6 +163,7 @@ export class FlashSemanticEvidenceProducerError
     options: {
       transportCategory?:
         FlashProviderTransportFailureCategory | null
+      openAiFailure?: ReturnType<typeof describeOpenAiFailure>
     } = {},
   ) {
     super(reason)
@@ -172,6 +177,7 @@ export class FlashSemanticEvidenceProducerError
     this.transportCategory =
       options.transportCategory ??
       null
+    this.openAiFailure = options.openAiFailure ?? null
   }
 }
 
