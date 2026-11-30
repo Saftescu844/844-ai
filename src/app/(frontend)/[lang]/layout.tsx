@@ -268,6 +268,9 @@ export default async function LangLayout(props: {
   return (
     <html lang={lang}>
       <body>
+        <a className="skip-to-content" href="#main-content">
+          {lang === 'ro' ? 'Sari la conținut' : 'Skip to content'}
+        </a>
         <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 1rem' }}>
       <header style={{ borderBottom: '1px solid #e5e5e5', paddingBottom: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 14, paddingBottom: 10 }}>
@@ -326,16 +329,21 @@ export default async function LangLayout(props: {
               )}
 
               {showLanguageSwitcher && (
-                <nav style={{ display: 'flex', gap: 4 }}>
+                <nav
+                  aria-label={lang === 'ro' ? 'Limba site-ului' : 'Site language'}
+                  style={{ display: 'flex', gap: 4 }}
+                >
                   {availableLanguages.map((language) => (
                     <Link
                       key={language.code}
                       href={`/${language.code}`}
+                      hrefLang={language.code}
+                      aria-current={lang === language.code ? 'true' : undefined}
                       style={{
                         padding: '3px 9px',
                         borderRadius: 6,
-                        textDecoration: 'none',
-                        color: lang === language.code ? '#185FA5' : '#999',
+                        textDecoration: lang === language.code ? 'underline' : 'none',
+                        color: lang === language.code ? '#185FA5' : '#595959',
                         fontWeight: lang === language.code ? 600 : 400,
                         fontSize: 14,
                       }}
@@ -377,7 +385,9 @@ export default async function LangLayout(props: {
           })}
         </nav>
       </header>
-      <main style={{ paddingTop: 10 }}>{props.children}</main>
+      <main id="main-content" tabIndex={-1} style={{ paddingTop: 10 }}>
+        {props.children}
+      </main>
       {footerEnabled && (
         <footer style={{ borderTop: '1px solid #e5e5e5', padding: '2rem 0 1.5rem', marginTop: 40, fontSize: 13, color: '#666' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 24, marginBottom: 20 }}>
