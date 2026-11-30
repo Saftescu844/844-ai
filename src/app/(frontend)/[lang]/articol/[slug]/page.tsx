@@ -26,6 +26,7 @@ export async function generateMetadata(props: {
       ? img.url
       : null
 
+  const alternateLanguage = lang === 'ro' ? 'en' : 'ro'
   const alt = articol.versiuneAlternativa
   const altObj =
     alt && typeof alt === 'object'
@@ -37,11 +38,11 @@ export async function generateMetadata(props: {
     description,
     alternates: {
       canonical: url,
-      ...(altObj?._status === 'published' && altObj.slug
+      ...(altObj?._status === 'published' && altObj.slug && altObj.limba === alternateLanguage
         ? {
             languages: {
-              [lang === 'ro' ? 'en' : 'ro']:
-                `/${altObj.limba}/articol/${altObj.slug}`,
+              [lang]: url,
+              [alternateLanguage]: `/${alternateLanguage}/articol/${altObj.slug}`,
             },
           }
         : {}),
