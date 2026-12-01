@@ -70,6 +70,7 @@ describe('bounded RSS handoff failure diagnostics', () => {
     ['FLASH_MICROSOFT_RESEARCH_PAPER_EVIDENCE_UNAVAILABLE:retrieval_failed', 'article-extraction', 'article_primary_evidence_unavailable'],
     ['FLASH_MICROSOFT_RESEARCH_PAPER_EVIDENCE_UNAVAILABLE:unsupported_publication', 'article-extraction', 'article_primary_evidence_unavailable'],
     ['FLASH_UNESCO_ARTICLE_LAYOUT_UNSUPPORTED: description', 'article-extraction', 'article_layout_not_supported'],
+    ['FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: affected product list link', 'article-extraction', 'article_layout_not_supported'],
     ['Pre-persistence classification failed: invalid_input.', 'classification', 'invalid_input'],
     ['Pre-persistence editorial generation failed: provider_refusal.', 'editorial-generation', 'provider_refusal'],
     ['Pre-persistence editorial quality review failed: invalid_output_language. Diagnostics: {"private":"secret"}.', 'editorial-quality-review', 'invalid_output_language'],
@@ -80,6 +81,8 @@ describe('bounded RSS handoff failure diagnostics', () => {
 
   it.each([
     'FLASH_UNESCO_ARTICLE_LAYOUT_UNSUPPORTED: private_api_key',
+    'FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: affected product list link with arbitrary data',
+    'FDA affected product list must be an official FDA download.',
     'prefix FLASH_UNESCO_ARTICLE_LAYOUT_UNSUPPORTED: description',
     'FLASH_UNESCO_ARTICLE_LAYOUT_UNSUPPORTED: description.secret',
     'FLASH_UNESCO_ARTICLE_LAYOUT_UNSUPPORTED: canonical URL',

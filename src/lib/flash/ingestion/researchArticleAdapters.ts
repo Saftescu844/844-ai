@@ -299,17 +299,20 @@ function extractFdaArticle(all: Element[], finalUrlValue: string, adapter: 'fda-
 function extractFdaRecall(all: Element[], body: Element, url: URL, title: string): FlashHtmlArticleExtraction {
   const nodes = elements(body)
   const sections = ['Affected Product', 'What to Do', 'Reason for Recall'].map(heading => {
-    const start = nodes.indexOf(one(nodes.filter(node => node.tagName === 'h2' && clean(node) === heading), heading))
+    const headings = nodes.filter(node => node.tagName === 'h2' && clean(node) === heading)
+    if (headings.length !== 1) throw new Error(`FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: ${heading}`)
+    const start = nodes.indexOf(headings[0]!)
     const end = nodes.findIndex((node, index) => index > start && node.tagName === 'h2')
     const content = nodes.slice(start + 1, end < 0 ? undefined : end)
     const blocks = content.filter(node => ['p', 'li', 'h3'].includes(node.tagName)).map(clean).filter(Boolean)
-    if (!blocks.length) throw new Error(`FDA recall has an empty ${heading} section.`)
+    if (!blocks.length) throw new Error(`FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: ${heading}`)
     return { content, paragraphs: [heading, ...blocks] }
   })
 
   const lotLinks = sections[0]!.content.filter(node => node.tagName === 'a' &&
-    /^full list of affected products?$/i.test(clean(node)))
-  const href = required(attr(one(lotLinks, 'FDA affected product list link'), 'href'), 'FDA affected product list URL')
+    /^(?:full list of affected products?|list of affected product subject to replacement)$/i.test(clean(node)))
+  const href = lotLinks.length === 1 ? attr(lotLinks[0]!, 'href') : undefined
+  if (!href?.trim()) throw new Error('FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: affected product list link')
   const lotsUrl = new URL(href, url)
   if (lotsUrl.origin !== url.origin || lotsUrl.username || lotsUrl.password ||
       !/^\/media\/\d+\/download\/?$/.test(lotsUrl.pathname)) {

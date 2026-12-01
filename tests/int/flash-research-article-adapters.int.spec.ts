@@ -362,6 +362,21 @@ describe('FDA device recall extraction', () => {
       .toMatchObject({ sourcePublicationDate: '2026-07-02', primaryEvidenceUrls: [source + attachment] })
   })
 
+  it('accepts the FDA replacement-list label under Affected Product', () => {
+    const tandem = html.replace('Full List of Affected Product', 'List of Affected Product Subject to Replacement')
+    expect(extractFlashHtmlArticle(source, url, tandem).primaryEvidenceUrls).toEqual([source + attachment])
+    expect(() => extractFlashHtmlArticle(source, url, tandem.replace(attachment, 'https://example.org' + attachment)))
+      .toThrow(/official FDA download/)
+  })
+
+  it('rejects unrecognized or ambiguous attachment labels as unsupported layouts', () => {
+    expect(() => extractFlashHtmlArticle(source, url, html.replace('Full List of Affected Product', 'Other file')))
+      .toThrow('FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: affected product list link')
+    const duplicate = html.replace('</li></ul>', `</li><li><a href="${attachment}">List of Affected Product Subject to Replacement</a></li></ul>`)
+    expect(() => extractFlashHtmlArticle(source, url, duplicate))
+      .toThrow('FLASH_FDA_RECALL_LAYOUT_UNSUPPORTED: affected product list link')
+  })
+
   it('rejects missing sections, invalid dates and off-site attachments', () => {
     expect(() => extractFlashHtmlArticle(source, url, html.replace('What to Do', 'Device instructions')))
       .toThrow(/What to Do/)
