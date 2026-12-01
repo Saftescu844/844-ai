@@ -49,7 +49,8 @@ import {
   type FlashRssCandidateSkipReason,
 } from '@/lib/flash/ingestion/rssCandidateSkipMemory'
 import {
-  isFlashRssArticleRetrievalHttpFailure,
+  flashRssArticleRetrievalSkipReason,
+  readFlashRssArticleRetrievalFailure,
   isFlashRssArticleRedirectIdentityMismatch,
   isFlashRssArticleUnsupportedLayoutFailure,
   isFlashRssMicrosoftPaperEvidenceUnavailable,
@@ -293,6 +294,7 @@ type FlashRssCandidateTransientSkipReason =
   | 'editorial_output_too_short'
   | 'editorial_output_too_long'
   | 'article_retrieval_http_error'
+  | 'article_retrieval_unavailable'
   | 'article_layout_not_supported'
   | 'article_primary_evidence_unavailable'
 
@@ -444,7 +446,15 @@ async function runPrePersistenceHandoff({
         )
 
     const openAiFailure = readRssHandoffOpenAiFailure(stderr ?? '')
+    const retrievalFailure = childFailureStage === 'article-retrieval'
+      ? readFlashRssArticleRetrievalFailure(stderr ?? '')
+      : null
     diagnostics?.handoffFailure(diagnoseRssHandoffFailure(combinedOutput), openAiFailure)
+    if (retrievalFailure) {
+      console.log('FLASH_RSS_STAGE_NEXT_ARTICLE_RETRIEVAL_FAILURE', {
+        sourceId, targetLanguage, reason: retrievalFailure,
+      })
+    }
     if (openAiFailure) console.error('FLASH_RSS_STAGE_NEXT_OPENAI_FAILURE', openAiFailure)
 
     if (isFlashRssArticleRedirectIdentityMismatch(combinedOutput)) {
@@ -513,14 +523,11 @@ async function runPrePersistenceHandoff({
           ? 'editorial_output_too_long'
           : null
 
-    if (
-      isFlashRssArticleRetrievalHttpFailure(
-        combinedOutput,
-      )
-    ) {
+    const retrievalSkipReason = flashRssArticleRetrievalSkipReason(retrievalFailure)
+    if (retrievalSkipReason) {
       throw new FlashRssCandidateTransientSkipError(
-        'article_retrieval_http_error',
-        `Candidate article retrieval failed temporarily: ${articleUrl}`,
+        retrievalSkipReason,
+        'Candidate article retrieval failed temporarily.',
       )
     }
 

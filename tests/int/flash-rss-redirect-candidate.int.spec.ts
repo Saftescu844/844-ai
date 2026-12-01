@@ -81,14 +81,21 @@ describe('RSS source redirect rejection and candidate replacement', () => {
     'prefix ' + message,
     message + ' arbitrary suffix',
     message.replace('mismatch.', 'mismatch.secret'),
-    'HTML article retrieval failed: network_policy_blocked.',
-    'HTML article retrieval failed: source_identity_mismatch.',
-    'HTML article retrieval failed: redirect_limit_exceeded.',
-    'HTML article retrieval failed: network_error.',
     'Unexpected database failure',
   ])('does not classify other failures or partial markers as this skippable case: %s', output => {
     expect(isFlashRssArticleRedirectIdentityMismatch(output)).toBe(false)
     expect(diagnoseRssHandoffFailure(output)).toEqual({ phase: 'unknown', reason: 'unclassified' })
+  })
+
+  it.each([
+    'network_policy_blocked',
+    'source_identity_mismatch',
+    'redirect_limit_exceeded',
+    'network_error',
+  ])('diagnoses %s without treating it as a redirect identity mismatch', reason => {
+    const output = `HTML article retrieval failed: ${reason}.`
+    expect(isFlashRssArticleRedirectIdentityMismatch(output)).toBe(false)
+    expect(diagnoseRssHandoffFailure(output)).toEqual({ phase: 'article-retrieval', reason })
   })
 
   it('records only fixed diagnostic categories and never relays the redirect destination or arbitrary stderr', () => {

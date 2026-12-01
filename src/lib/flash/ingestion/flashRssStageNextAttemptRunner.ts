@@ -41,13 +41,32 @@ export async function runFlashRssStageNextAttempts<Candidate>({
   }
 }
 
-/** Only the observed pre-persistence article-fetch failure is skippable. */
-export function isFlashRssArticleRetrievalHttpFailure(
-  output: string,
-): boolean {
-  return output.includes(
-    'HTML article retrieval failed: http_error',
-  )
+const retrievalFailureReasons = [
+  'invalid_registered_url', 'invalid_concrete_url', 'source_identity_mismatch',
+  'redirect_without_location', 'redirect_identity_mismatch', 'redirect_limit_exceeded',
+  'network_policy_blocked', 'network_error', 'timeout', 'http_error',
+  'empty_content', 'content_unavailable',
+] as const
+
+export type FlashRssArticleRetrievalFailure = typeof retrievalFailureReasons[number]
+
+export function readFlashRssArticleRetrievalFailure(output: string): FlashRssArticleRetrievalFailure | null {
+  const lines = output.split(/\r?\n/)
+  return retrievalFailureReasons.find(reason => lines.includes(`HTML article retrieval failed: ${reason}.`)) ?? null
+}
+
+/** Candidate-local failures are retryable on a future run. Policy and identity failures stay gated. */
+export function flashRssArticleRetrievalSkipReason(reason: FlashRssArticleRetrievalFailure | null) {
+  switch (reason) {
+    case 'http_error': return 'article_retrieval_http_error'
+    case 'network_error':
+    case 'timeout':
+    case 'empty_content':
+    case 'content_unavailable':
+      return 'article_retrieval_unavailable'
+    default:
+      return null
+  }
 }
 
 /** A source-identity rejection is not permission to follow the new host. */

@@ -6,36 +6,39 @@ import {
 } from 'vitest'
 
 import {
-  isFlashRssArticleRetrievalHttpFailure,
+  flashRssArticleRetrievalSkipReason,
+  readFlashRssArticleRetrievalFailure,
   runFlashRssStageNextAttempts,
 } from '@/lib/flash/ingestion/flashRssStageNextAttemptRunner'
 
 describe('Flash RSS bounded stage-next attempts', () => {
-  it('classifies only the observed HTML retrieval HTTP failure as skippable', () => {
-    expect(
-      isFlashRssArticleRetrievalHttpFailure(
-        'FLASH_HTML_ARTICLE_PREPERSISTENCE_DEDUP_PREVIEW_FAILED\nHTML article retrieval failed: http_error.',
-      ),
-    ).toBe(true)
-    expect(
-      isFlashRssArticleRetrievalHttpFailure(
-        'Database credentials missing',
-      ),
-    ).toBe(false)
-    expect(
-      isFlashRssArticleRetrievalHttpFailure(
-        'HTML article retrieval failed: invalid_url.',
-      ),
-    ).toBe(false)
+  it.each([
+    ['http_error', 'article_retrieval_http_error'],
+    ['network_error', 'article_retrieval_unavailable'],
+    ['timeout', 'article_retrieval_unavailable'],
+    ['empty_content', 'article_retrieval_unavailable'],
+    ['content_unavailable', 'article_retrieval_unavailable'],
+    ['network_policy_blocked', null],
+    ['redirect_identity_mismatch', null],
+    ['invalid_concrete_url', null],
+  ])('decides whether to skip a candidate after %s', (failure, skipReason) => {
+    const reason = readFlashRssArticleRetrievalFailure(`HTML article retrieval failed: ${failure}.`)
+    expect(reason).toBe(failure)
+    expect(flashRssArticleRetrievalSkipReason(reason)).toBe(skipReason)
   })
 
-  it('continues to candidate 2 after HTTP retrieval failure and stops on success', async () => {
+  it('ignores partial diagnostics or unknown failures', () => {
+    expect(readFlashRssArticleRetrievalFailure('HTML article retrieval failed: network_error. hidden output')).toBeNull()
+    expect(readFlashRssArticleRetrievalFailure('Database credentials missing')).toBeNull()
+  })
+
+  it.each(['network_error', 'empty_content', 'http_error'])('continues to candidate 2 after %s and stops on success', async failure => {
     const visited: number[] = []
     const processCandidate = vi.fn(async (candidate: number) => {
       visited.push(candidate)
       if (candidate === 1) {
-        const output = 'HTML article retrieval failed: http_error.'
-        if (isFlashRssArticleRetrievalHttpFailure(output)) {
+        const output = `HTML article retrieval failed: ${failure}.`
+        if (flashRssArticleRetrievalSkipReason(readFlashRssArticleRetrievalFailure(output))) {
           return 'skip' as const
         }
         throw new Error(output)

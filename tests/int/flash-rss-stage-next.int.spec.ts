@@ -89,7 +89,7 @@ describe(
         )
 
         expect(source).toContain(
-          'isFlashRssArticleRetrievalHttpFailure',
+          'flashRssArticleRetrievalSkipReason',
         )
 
         expect(source).toContain(

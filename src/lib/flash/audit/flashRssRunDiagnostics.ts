@@ -14,7 +14,7 @@ export type RssRunOutcome = 'empty' | 'no-eligible-candidate' | 'pair-created'
 export type RssSkipReason = 'event_identity_not_grounded' | 'strong_duplicate' |
   'article_redirect_identity_mismatch' |
   'article_layout_not_supported' | 'article_primary_evidence_unavailable' |
-  'article_publication_not_current' | 'article_retrieval_http_error' | 'editorial_output_too_short' | 'editorial_output_too_long'
+  'article_publication_not_current' | 'article_retrieval_http_error' | 'article_retrieval_unavailable' | 'editorial_output_too_short' | 'editorial_output_too_long'
 
 export type RssControlledFailureCode = 'RSS_ALL_SOURCES_FAILED' | 'RSS_CHILD_SIGNAL' | 'RSS_CHILD_OUTPUT_LIMIT' | 'RSS_HANDOFF_FAILED' | 'RSS_PROCESS_INTERRUPTED'
 export class FlashRssControlledFailure extends Error {
@@ -63,6 +63,11 @@ export class FlashRssRunDiagnostics {
   private lastSourceDiscoveryFailure: RssSourceDiscoveryDiagnostic | null = null
   private finished = false
   private lastHandoffFailure: RssHandoffFailureDiagnostic | null = null
+  private articleRetrievalFailureCount = 0
+  private lastArticleRetrievalFailure: {
+    sourceId: number | null
+    reason: Extract<RssHandoffFailureDiagnostic, { phase: 'article-retrieval' }>['reason']
+  } | null = null
   private lastOpenAiFailure: OpenAiFailureDiagnostic | null = null
   private readonly deploymentId: string | null
 
@@ -79,6 +84,9 @@ export class FlashRssRunDiagnostics {
   private summary() {
     return { deploymentId: this.deploymentId, handoffFailurePhase: this.lastHandoffFailure?.phase ?? null,
       handoffFailureReason: this.lastHandoffFailure?.reason ?? null,
+      articleRetrievalFailureCount: this.articleRetrievalFailureCount,
+      lastArticleRetrievalSourceId: this.lastArticleRetrievalFailure?.sourceId ?? null,
+      lastArticleRetrievalFailureReason: this.lastArticleRetrievalFailure?.reason ?? null,
       openAiTransportCategory: this.lastOpenAiFailure?.transportCategory ?? null,
       openAiHttpStatus: this.lastOpenAiFailure?.httpStatus ?? null,
       openAiErrorCode: this.lastOpenAiFailure?.code ?? null,
@@ -181,6 +189,10 @@ export class FlashRssRunDiagnostics {
 
   handoffFailure(diagnostic: RssHandoffFailureDiagnostic, openAiFailure: OpenAiFailureDiagnostic | null = null) {
     this.lastHandoffFailure = diagnostic
+    if (diagnostic.phase === 'article-retrieval') {
+      this.articleRetrievalFailureCount += 1
+      this.lastArticleRetrievalFailure = { sourceId: this.sourceId, reason: diagnostic.reason }
+    }
     this.lastOpenAiFailure = openAiFailure
     this.log('noop')
   }

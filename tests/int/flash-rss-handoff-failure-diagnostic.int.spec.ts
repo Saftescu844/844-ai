@@ -142,6 +142,25 @@ describe('bounded RSS handoff failure diagnostics', () => {
     expect(stagingClassificationRetryDelay(describeOpenAiFailure({ status, code, headers }))).toBe(delay)
   })
 
+  it('keeps bounded article retrieval evidence after a later candidate succeeds', async () => {
+    const update = vi.fn().mockResolvedValue({ id: 1 })
+    const audit = new FlashRssRunDiagnostics(() => {})
+    await audit.start({ create: vi.fn().mockResolvedValue({ id: 1 }), update } as unknown as Pick<Payload, 'create' | 'update'>, 'test', 'test')
+    audit.candidate(1, 8)
+    await audit.checkpoint('generation-ro')
+    audit.handoffFailure(diagnoseRssHandoffFailure('HTML article retrieval failed: network_error.'))
+    audit.skipped('article_retrieval_unavailable')
+    audit.candidate(2, 11)
+    await audit.checkpoint('pair-persistence')
+    audit.result('pair-created', { roId: 1, enId: 2 })
+    await audit.finish()
+    expect(update.mock.lastCall?.[0].data.evidenceSummary).toMatchObject({
+      outcome: 'pair-created', articleRetrievalFailureCount: 1,
+      lastArticleRetrievalSourceId: 8, lastArticleRetrievalFailureReason: 'network_error',
+      handoffFailurePhase: null,
+    })
+  })
+
   it('persists the EN failure category, excludes child text and clears it on the next candidate', async () => {
     const create = vi.fn().mockResolvedValue({ id: 1 })
     const update = vi.fn().mockResolvedValue({ id: 1 })
