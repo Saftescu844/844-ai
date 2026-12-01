@@ -1,6 +1,7 @@
+import { readArticleRetrievalDiagnostic, type ArticleRetrievalDiagnostic } from '@/lib/flash/runtimeEvidence/articleRetrievalDiagnostic'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stagingClassificationRetryDelay, type OpenAiFailureDiagnostic } from '@/lib/flash/resilience/openAiFailureDiagnostic'
-import { formatRssHandoffOpenAiFailure, formatRssHandoffChildFailureStage, type RssHandoffChildFailureStage } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { formatRssHandoffArticleRetrieval, formatRssHandoffOpenAiFailure, formatRssHandoffChildFailureStage, type RssHandoffChildFailureStage } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { resolveMicrosoftResearchPaperEvidence } from '@/lib/flash/ingestion/microsoftResearchPaperEvidence'
 import { assessFlashPublicationFreshness, flashPublicationTimestamp, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { readFile } from 'node:fs/promises'
@@ -532,6 +533,7 @@ async function createPayload() {
 }
 
 let childFailureStage: RssHandoffChildFailureStage = 'arguments'
+let articleRetrievalDiagnostic: ArticleRetrievalDiagnostic | null = null
 let classificationOpenAiFailure: OpenAiFailureDiagnostic | null = null
 
 async function main() {
@@ -818,6 +820,8 @@ async function main() {
       .contentAvailable ||
     !retrieval.textContent
   ) {
+    articleRetrievalDiagnostic = retrieval.retrievalDiagnostic
+      ?? (retrieval.statusCode === null ? null : readArticleRetrievalDiagnostic(null, null, retrieval.statusCode))
     throw new Error(
       `HTML article retrieval failed: ${retrieval.failureReason ?? 'content_unavailable'}.`,
     )
@@ -1740,6 +1744,9 @@ main()
 
       if (classificationOpenAiFailure) {
         console.error(formatRssHandoffOpenAiFailure(classificationOpenAiFailure))
+      }
+      if (articleRetrievalDiagnostic) {
+        console.error(formatRssHandoffArticleRetrieval(articleRetrievalDiagnostic))
       }
       console.error(formatRssHandoffChildFailureStage(childFailureStage))
 

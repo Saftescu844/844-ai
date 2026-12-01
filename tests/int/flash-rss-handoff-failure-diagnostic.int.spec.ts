@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { Payload } from 'payload'
-import { diagnoseRssHandoffFailure, formatRssHandoffChildFailureStage, formatRssHandoffOpenAiFailure, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { diagnoseRssHandoffFailure, formatRssHandoffArticleRetrieval, formatRssHandoffChildFailureStage, formatRssHandoffOpenAiFailure, readRssHandoffArticleRetrieval, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { describeOpenAiFailure, stagingClassificationRetryDelay } from '@/lib/flash/resilience/openAiFailureDiagnostic'
 import { createOpenAiSemanticTextExecutor } from '@/lib/flash/semanticEvidence/openAiSemanticTextExecutor'
 import { FlashRssRunDiagnostics } from '@/lib/flash/audit/flashRssRunDiagnostics'
@@ -30,6 +30,25 @@ describe('bounded RSS handoff failure diagnostics', () => {
 
   it('requires the application failure marker', () => {
     expect(readRssHandoffChildFailureStage(formatRssHandoffChildFailureStage('classification'))).toBeNull()
+  })
+
+  it('only accepts allowlisted transport details from the article retrieval child stage', () => {
+    const details = { transportPhase: 'response-body', transportCode: 'UND_ERR_SOCKET', httpStatus: 200 } as const
+    const stderr = [
+      'FLASH_HTML_ARTICLE_PREPERSISTENCE_DEDUP_PREVIEW_FAILED',
+      'HTML article retrieval failed: network_error.',
+      formatRssHandoffArticleRetrieval(details),
+      formatRssHandoffChildFailureStage('article-retrieval'),
+    ].join('\n')
+    expect(readRssHandoffArticleRetrieval(stderr)).toEqual(details)
+    expect(readRssHandoffArticleRetrieval(stderr.replace('UND_ERR_SOCKET', 'private-value'))).toBeNull()
+    expect(readRssHandoffArticleRetrieval(stderr.replace(':200', ':999'))).toBeNull()
+    expect(readRssHandoffArticleRetrieval(stderr.replace(':200', ':200:extra'))).toBeNull()
+    expect(readRssHandoffArticleRetrieval(stderr.replace('FAILURE_STAGE:article-retrieval', 'FAILURE_STAGE:classification'))).toBeNull()
+    const httpOnly = { transportPhase: null, transportCode: null, httpStatus: 429 }
+    expect(readRssHandoffArticleRetrieval(stderr.replace(
+      formatRssHandoffArticleRetrieval(details), formatRssHandoffArticleRetrieval(httpOnly),
+    ))).toEqual(httpOnly)
   })
 
   it('distinguishes an exit without an application failure marker without claiming its cause', () => {
@@ -148,7 +167,9 @@ describe('bounded RSS handoff failure diagnostics', () => {
     await audit.start({ create: vi.fn().mockResolvedValue({ id: 1 }), update } as unknown as Pick<Payload, 'create' | 'update'>, 'test', 'test')
     audit.candidate(1, 8)
     await audit.checkpoint('generation-ro')
-    audit.handoffFailure(diagnoseRssHandoffFailure('HTML article retrieval failed: network_error.'))
+    audit.handoffFailure(diagnoseRssHandoffFailure('HTML article retrieval failed: network_error.'), null, {
+      transportPhase: 'response-body', transportCode: 'UND_ERR_SOCKET', httpStatus: 200,
+    })
     audit.skipped('article_retrieval_unavailable')
     audit.candidate(2, 11)
     await audit.checkpoint('pair-persistence')
@@ -157,6 +178,8 @@ describe('bounded RSS handoff failure diagnostics', () => {
     expect(update.mock.lastCall?.[0].data.evidenceSummary).toMatchObject({
       outcome: 'pair-created', articleRetrievalFailureCount: 1,
       lastArticleRetrievalSourceId: 8, lastArticleRetrievalFailureReason: 'network_error',
+      lastArticleRetrievalTransportPhase: 'response-body', lastArticleRetrievalTransportCode: 'UND_ERR_SOCKET',
+      lastArticleRetrievalHttpStatus: 200,
       handoffFailurePhase: null,
     })
   })

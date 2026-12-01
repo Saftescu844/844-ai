@@ -1,3 +1,5 @@
+import { articleRetrievalTransportDiagnostic, type ArticleRetrievalDiagnostic } from './articleRetrievalDiagnostic'
+
 import {
   evaluateFlashSourceNetworkPolicy,
   type FlashSourceNetworkPolicyOptions,
@@ -45,6 +47,7 @@ export interface FlashSourceRetrievalResult {
 
   networkPolicyReason:
     FlashSourceNetworkPolicyReason | null
+  retrievalDiagnostic?: ArticleRetrievalDiagnostic
 }
 
 export interface FlashSourceRetrieverOptions {
@@ -279,6 +282,7 @@ function failedResult(
       | 'bytesRead'
       | 'textContent'
       | 'networkPolicyReason'
+      | 'retrievalDiagnostic'
     >
   > = {},
 ): FlashSourceRetrievalResult {
@@ -315,6 +319,7 @@ function failedResult(
     networkPolicyReason:
       overrides.networkPolicyReason ??
       null,
+    ...(overrides.retrievalDiagnostic && { retrievalDiagnostic: overrides.retrievalDiagnostic }),
   }
 }
 
@@ -432,22 +437,9 @@ export async function retrieveFlashSource(
             },
           )
       } catch (error) {
-        if (
-          controller.signal
-            .aborted
-        ) {
-          return failedResult(
-            input,
-            'timeout',
-          )
-        }
-
-        void error
-
-        return failedResult(
-          input,
-          'network_error',
-        )
+        return failedResult(input, controller.signal.aborted ? 'timeout' : 'network_error', {
+          retrievalDiagnostic: articleRetrievalTransportDiagnostic('request', error),
+        })
       }
 
       if (
@@ -574,38 +566,11 @@ export async function retrieveFlashSource(
             maxBytes,
           )
       } catch (error) {
-        if (
-          controller.signal
-            .aborted
-        ) {
-          return failedResult(
-            input,
-            'timeout',
-            {
-              statusCode:
-                response.status,
-              contentType:
-                response.headers.get(
-                  'content-type',
-                ),
-            },
-          )
-        }
-
-        void error
-
-        return failedResult(
-          input,
-          'network_error',
-          {
-            statusCode:
-              response.status,
-            contentType:
-              response.headers.get(
-                'content-type',
-              ),
-          },
-        )
+        return failedResult(input, controller.signal.aborted ? 'timeout' : 'network_error', {
+          statusCode: response.status,
+          contentType: response.headers.get('content-type'),
+          retrievalDiagnostic: articleRetrievalTransportDiagnostic('response-body', error, response.status),
+        })
       }
 
       const finalUrl =

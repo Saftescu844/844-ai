@@ -2,6 +2,28 @@ import { isFlashRssArticleUnsupportedLayoutFailure, isFlashRssMicrosoftPaperEvid
 
 import { readOpenAiFailureDiagnostic, type OpenAiFailureDiagnostic } from '../resilience/openAiFailureDiagnostic'
 
+import { readArticleRetrievalDiagnostic, type ArticleRetrievalDiagnostic } from '../runtimeEvidence/articleRetrievalDiagnostic'
+
+const articleRetrievalMarker = 'FLASH_RSS_HANDOFF_ARTICLE_RETRIEVAL:'
+
+export function formatRssHandoffArticleRetrieval(diagnostic: ArticleRetrievalDiagnostic) {
+  const { transportPhase, transportCode, httpStatus } = readArticleRetrievalDiagnostic(
+    diagnostic.transportPhase, diagnostic.transportCode, diagnostic.httpStatus,
+  )
+  return `${articleRetrievalMarker}${transportPhase ?? '-'}:${transportCode ?? '-'}:${httpStatus ?? '-'}`
+}
+
+export function readRssHandoffArticleRetrieval(stderr: string) {
+  if (readRssHandoffChildFailureStage(stderr) !== 'article-retrieval') return null
+
+  const marker = stderr.slice(-8_000).trimEnd().split(/\r?\n/).at(-2)
+  if (!marker?.startsWith(articleRetrievalMarker)) return null
+
+  const [phase, code, status] = marker.slice(articleRetrievalMarker.length).split(':')
+  const diagnostic = readArticleRetrievalDiagnostic(phase, code, Number(status))
+  return formatRssHandoffArticleRetrieval(diagnostic) === marker ? diagnostic : null
+}
+
 const openAiFailureMarker = 'FLASH_RSS_HANDOFF_OPENAI_FAILURE:'
 
 export function formatRssHandoffOpenAiFailure(failure: OpenAiFailureDiagnostic) {

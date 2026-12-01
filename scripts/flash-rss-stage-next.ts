@@ -2,7 +2,7 @@ import { parseInstitutionalHtmlCandidates } from '@/lib/flash/ingestion/institut
 import type { RssSourceDiscoveryPhase } from '@/lib/flash/ingestion/rssSourceDiscoveryDiagnostic'
 import { filterFlashRssFreshCandidates, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { observeEditorialDiagnostic } from '@/lib/flash/ingestion/editorialSelectionDiagnostic'
-import { diagnoseRssHandoffFailure, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { diagnoseRssHandoffFailure, readRssHandoffArticleRetrieval, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { FlashRssControlledFailure, FlashRssRunDiagnostics } from '@/lib/flash/audit/flashRssRunDiagnostics'
 import { installFlashRssShutdown, runFlashRssChild } from '@/lib/flash/audit/flashRssShutdown'
 
@@ -449,10 +449,11 @@ async function runPrePersistenceHandoff({
     const retrievalFailure = childFailureStage === 'article-retrieval'
       ? readFlashRssArticleRetrievalFailure(stderr ?? '')
       : null
-    diagnostics?.handoffFailure(diagnoseRssHandoffFailure(combinedOutput), openAiFailure)
+    const retrievalDiagnostic = retrievalFailure ? readRssHandoffArticleRetrieval(stderr ?? '') : null
+    diagnostics?.handoffFailure(diagnoseRssHandoffFailure(combinedOutput), openAiFailure, retrievalDiagnostic)
     if (retrievalFailure) {
       console.log('FLASH_RSS_STAGE_NEXT_ARTICLE_RETRIEVAL_FAILURE', {
-        sourceId, targetLanguage, reason: retrievalFailure,
+        sourceId, targetLanguage, reason: retrievalFailure, ...retrievalDiagnostic,
       })
     }
     if (openAiFailure) console.error('FLASH_RSS_STAGE_NEXT_OPENAI_FAILURE', openAiFailure)

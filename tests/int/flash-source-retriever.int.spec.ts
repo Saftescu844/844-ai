@@ -616,6 +616,28 @@ describe(
       },
     )
 
+    it('records allowlisted error codes before response headers', async () => {
+      const cause = Object.assign(new Error('private network details'), { code: 'ECONNRESET' })
+      const { fetchImpl } = createSequentialFetch([() => { throw new TypeError('fetch failed', { cause }) }])
+      const result = await retrieveFlashSource(baseInput(), { fetchImpl })
+      expect(result.failureReason).toBe('network_error')
+      expect(result.retrievalDiagnostic).toEqual({
+        transportPhase: 'request', transportCode: 'ECONNRESET', httpStatus: null,
+      })
+      expect(JSON.stringify(result)).not.toContain('private network details')
+    })
+
+    it('distinguishes a response body failure and retains its HTTP status', async () => {
+      const cause = Object.assign(new Error('private network details'), { code: 'UND_ERR_SOCKET' })
+      const body = new ReadableStream({ start(controller) { controller.error(new TypeError('terminated', { cause })) } })
+      const { fetchImpl } = createSequentialFetch([() => new Response(body, { status: 200 })])
+      const result = await retrieveFlashSource(baseInput(), { fetchImpl })
+      expect(result.failureReason).toBe('network_error')
+      expect(result.retrievalDiagnostic).toEqual({
+        transportPhase: 'response-body', transportCode: 'UND_ERR_SOCKET', httpStatus: 200,
+      })
+    })
+
     it(
       'transformă timeout-ul din fetch într-un rezultat controlat',
       async () => {

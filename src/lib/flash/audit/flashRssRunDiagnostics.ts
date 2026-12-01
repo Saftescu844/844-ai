@@ -1,3 +1,4 @@
+import type { ArticleRetrievalDiagnostic } from '@/lib/flash/runtimeEvidence/articleRetrievalDiagnostic'
 import type { FlashPublicationFreshnessReason } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import type { EditorialDiagnosticMetadata } from '@/lib/flash/ingestion/editorialSelectionDiagnostic'
 import type { OpenAiFailureDiagnostic } from '@/lib/flash/resilience/openAiFailureDiagnostic'
@@ -67,6 +68,7 @@ export class FlashRssRunDiagnostics {
   private lastArticleRetrievalFailure: {
     sourceId: number | null
     reason: Extract<RssHandoffFailureDiagnostic, { phase: 'article-retrieval' }>['reason']
+    diagnostic: ArticleRetrievalDiagnostic | null
   } | null = null
   private lastOpenAiFailure: OpenAiFailureDiagnostic | null = null
   private readonly deploymentId: string | null
@@ -87,6 +89,9 @@ export class FlashRssRunDiagnostics {
       articleRetrievalFailureCount: this.articleRetrievalFailureCount,
       lastArticleRetrievalSourceId: this.lastArticleRetrievalFailure?.sourceId ?? null,
       lastArticleRetrievalFailureReason: this.lastArticleRetrievalFailure?.reason ?? null,
+      lastArticleRetrievalTransportPhase: this.lastArticleRetrievalFailure?.diagnostic?.transportPhase ?? null,
+      lastArticleRetrievalTransportCode: this.lastArticleRetrievalFailure?.diagnostic?.transportCode ?? null,
+      lastArticleRetrievalHttpStatus: this.lastArticleRetrievalFailure?.diagnostic?.httpStatus ?? null,
       openAiTransportCategory: this.lastOpenAiFailure?.transportCategory ?? null,
       openAiHttpStatus: this.lastOpenAiFailure?.httpStatus ?? null,
       openAiErrorCode: this.lastOpenAiFailure?.code ?? null,
@@ -187,11 +192,15 @@ export class FlashRssRunDiagnostics {
     this.sourceId = sourceId
   }
 
-  handoffFailure(diagnostic: RssHandoffFailureDiagnostic, openAiFailure: OpenAiFailureDiagnostic | null = null) {
+  handoffFailure(
+    diagnostic: RssHandoffFailureDiagnostic,
+    openAiFailure: OpenAiFailureDiagnostic | null = null,
+    articleRetrieval: ArticleRetrievalDiagnostic | null = null,
+  ) {
     this.lastHandoffFailure = diagnostic
     if (diagnostic.phase === 'article-retrieval') {
       this.articleRetrievalFailureCount += 1
-      this.lastArticleRetrievalFailure = { sourceId: this.sourceId, reason: diagnostic.reason }
+      this.lastArticleRetrievalFailure = { sourceId: this.sourceId, reason: diagnostic.reason, diagnostic: articleRetrieval }
     }
     this.lastOpenAiFailure = openAiFailure
     this.log('noop')
