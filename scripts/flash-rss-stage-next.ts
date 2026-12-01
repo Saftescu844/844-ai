@@ -2,7 +2,7 @@ import { parseInstitutionalHtmlCandidates } from '@/lib/flash/ingestion/institut
 import type { RssSourceDiscoveryPhase } from '@/lib/flash/ingestion/rssSourceDiscoveryDiagnostic'
 import { filterFlashRssFreshCandidates, parseFlashRssMaxAgeDays } from '@/lib/flash/ingestion/flashPublicationFreshness'
 import { observeEditorialDiagnostic } from '@/lib/flash/ingestion/editorialSelectionDiagnostic'
-import { diagnoseRssHandoffFailure, readRssHandoffArticleRetrieval, readRssHandoffChildFailureStage, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+import { diagnoseRssHandoffFailure, readRssHandoffArticleRetrieval, readRssHandoffChildFailureStage, readRssHandoffEditorialReviewSkipReason, readRssHandoffOpenAiFailure, summarizeRssHandoffExit } from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
 import { FlashRssControlledFailure, FlashRssRunDiagnostics } from '@/lib/flash/audit/flashRssRunDiagnostics'
 import { installFlashRssShutdown, runFlashRssChild } from '@/lib/flash/audit/flashRssShutdown'
 
@@ -293,6 +293,8 @@ type FlashRssCandidateTransientSkipReason =
   | 'article_publication_not_current'
   | 'editorial_output_too_short'
   | 'editorial_output_too_long'
+  | 'editorial_quality_review_truncated'
+  | 'editorial_quality_review_retention'
   | 'article_retrieval_http_error'
   | 'article_retrieval_unavailable'
   | 'article_layout_not_supported'
@@ -536,6 +538,14 @@ async function runPrePersistenceHandoff({
       throw new FlashRssCandidateTransientSkipError(
         transientEditorialReason,
         `Candidate editorial output failed the word-count gate: ${articleUrl}`,
+      )
+    }
+
+    const editorialReviewSkipReason = readRssHandoffEditorialReviewSkipReason(stderr ?? '')
+    if (editorialReviewSkipReason) {
+      throw new FlashRssCandidateTransientSkipError(
+        editorialReviewSkipReason,
+        'Candidate did not pass editorial quality review.',
       )
     }
 

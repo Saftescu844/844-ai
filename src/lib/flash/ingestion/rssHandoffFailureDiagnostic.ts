@@ -126,3 +126,20 @@ export function diagnoseRssHandoffFailure(output: string) {
 }
 
 export type RssHandoffFailureDiagnostic = ReturnType<typeof diagnoseRssHandoffFailure>
+
+export function readRssHandoffEditorialReviewSkipReason(stderr: string) {
+  if (readRssHandoffChildFailureStage(stderr) !== 'editorial-quality-review') return null
+
+  const failureLine = stderr.slice(-8_000).trimEnd().split(/\r?\n/).at(-2) ?? ''
+  const diagnostic = diagnoseRssHandoffFailure(failureLine)
+  if (diagnostic.phase !== 'editorial-quality-review') return null
+
+  switch (diagnostic.reason) {
+    case 'provider_output_truncated':
+      return 'editorial_quality_review_truncated'
+    case 'invalid_output_quality_review_retention':
+      return 'editorial_quality_review_retention'
+    default:
+      return null
+  }
+}

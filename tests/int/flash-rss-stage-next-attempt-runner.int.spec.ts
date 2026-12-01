@@ -11,6 +11,20 @@ import {
   runFlashRssStageNextAttempts,
 } from '@/lib/flash/ingestion/flashRssStageNextAttemptRunner'
 
+import {
+  formatRssHandoffChildFailureStage,
+  readRssHandoffEditorialReviewSkipReason,
+  type RssHandoffChildFailureStage,
+} from '@/lib/flash/ingestion/rssHandoffFailureDiagnostic'
+
+function failedChildOutput(message: string, stage: RssHandoffChildFailureStage) {
+  return [
+    'FLASH_HTML_ARTICLE_PREPERSISTENCE_DEDUP_PREVIEW_FAILED',
+    message,
+    formatRssHandoffChildFailureStage(stage),
+  ].join('\n')
+}
+
 describe('Flash RSS bounded stage-next attempts', () => {
   it.each([
     ['http_error', 'article_retrieval_http_error'],
@@ -55,6 +69,34 @@ describe('Flash RSS bounded stage-next attempts', () => {
     expect(result).toEqual({ completed: true, attemptedCount: 2 })
     expect(visited).toEqual([1, 2])
     expect(processCandidate).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['Pre-persistence editorial quality review failed: provider_output_truncated.', 'editorial_quality_review_truncated'],
+    ['Pre-persistence editorial quality review failed closed: editorial_quality_review_retention_floor_breach.', 'editorial_quality_review_retention'],
+  ])('moves to the next candidate after a bounded editorial review rejection', async (message, skipReason) => {
+    const stderr = failedChildOutput(message, 'editorial-quality-review')
+    expect(readRssHandoffEditorialReviewSkipReason(stderr)).toBe(skipReason)
+    expect(readRssHandoffEditorialReviewSkipReason(failedChildOutput(message, 'editorial-generation'))).toBeNull()
+    expect(readRssHandoffEditorialReviewSkipReason(message)).toBeNull()
+
+    const processCandidate = vi.fn(async (candidate: number) => {
+      if (candidate === 2) return 'complete' as const
+      if (readRssHandoffEditorialReviewSkipReason(stderr) === skipReason) return 'skip' as const
+      throw new Error('Unrecognized failure')
+    })
+    await expect(runFlashRssStageNextAttempts({ candidates: [1, 2, 3], maxAttempts: 3, processCandidate }))
+      .resolves.toEqual({ completed: true, attemptedCount: 2 })
+    expect(processCandidate).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps provider errors and truncated generation outside the editorial review skip policy', () => {
+    expect(readRssHandoffEditorialReviewSkipReason(failedChildOutput(
+      'Pre-persistence editorial quality review failed: provider_error.', 'editorial-quality-review',
+    ))).toBeNull()
+    expect(readRssHandoffEditorialReviewSkipReason(failedChildOutput(
+      'Pre-persistence editorial generation failed: provider_output_truncated.', 'editorial-generation',
+    ))).toBeNull()
   })
 
   it('does not exceed maxAttempts=3 when every candidate is skipped', async () => {
